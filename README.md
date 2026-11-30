@@ -2,7 +2,9 @@
 
 A PHP/MySQL vending machine with inventory management, purchases, receipts, and role-based access. Customers use a vending-machine interface; administrators use a separate inventory panel. Purchases are simulated.
 
-Sections follow the assignment task numbers. [Hosted preview](https://cabinet.jojojackson.online).
+[Live preview](https://cabinet.jojojackson.online) · [Latest release](https://github.com/withzeus/cabinet/releases/latest) · [Deployment workflow](https://github.com/withzeus/cabinet/actions/workflows/deploy.yml)
+
+Technical sections follow the assignment task numbers. The hosted application runs on Ubuntu with Nginx, PHP 8.4 FPM, and MySQL 8.4.
 
 ## Stack and structure
 
