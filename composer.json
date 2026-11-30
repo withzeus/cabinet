@@ -1,0 +1,19 @@
+{
+  "name": "visible-one/vending-machine",
+  "description": "PHP and MySQL vending machine with a web interface and REST API",
+  "type": "project",
+  "require": {
+    "php": "^8.3",
+    "ext-pdo": "*",
+    "ext-pdo_mysql": "*",
+    "ext-mbstring": "*"
+  },
+  "autoload": {
+    "psr-4": {
+      "App\\": "src/"
+    },
+    "files": [
+      "src/helpers.php"
+    ]
+  }
+}
