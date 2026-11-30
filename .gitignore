@@ -2,6 +2,7 @@
 !/.gitignore
 !/.env.example
 !/composer.json
+!/README.md
 !/database/
 /database/*
 !/database/schema.sql
