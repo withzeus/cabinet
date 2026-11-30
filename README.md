@@ -170,7 +170,3 @@ Missing authentication returns `401`, insufficient permissions `403`, unavailabl
 3. Copy [`.env.example`](.env.example) to `.env`. Set the database credentials and `APP_URL`. For local HTTP, set `SESSION_SECURE=false`; use `true` with HTTPS.
 4. Serve `public/` as the document root. Apache requires `mod_rewrite` and permission to use the supplied `.htaccess`. Other servers must route non-file requests to `public/index.php`.
 5. Allow PHP to write `storage/`; the application creates its runtime and session directories. Provision initial accounts through the [`UserRepository`](src/Repositories/UserRepository.php) `create` method, which hashes passwords. Add inventory through the Admin panel.
-
-The repository contains application source, the schema, configuration templates, and runtime assets with their font licenses. It does not include accounts, seed data, migrations, local credentials, installed dependencies, test tooling, or deployment artifacts. No default login credentials are shipped.
-
-**Submission status:** source published and local verification complete. Server deployment and the hosted preview link remain outstanding.
