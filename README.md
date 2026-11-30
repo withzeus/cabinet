@@ -2,7 +2,7 @@
 
 A PHP/MySQL vending machine with inventory management, purchases, receipts, and role-based access. Customers use a vending-machine interface; administrators use a separate inventory panel. Purchases are simulated.
 
-Sections follow the assignment task numbers. Local verification is complete; a hosted preview is pending.
+Sections follow the assignment task numbers. [Hosted preview](https://cabinet.jojojackson.online).
 
 ## Stack and structure
 
@@ -170,3 +170,11 @@ Missing authentication returns `401`, insufficient permissions `403`, unavailabl
 3. Copy [`.env.example`](.env.example) to `.env`. Set the database credentials and `APP_URL`. For local HTTP, set `SESSION_SECURE=false`; use `true` with HTTPS.
 4. Serve `public/` as the document root. Apache requires `mod_rewrite` and permission to use the supplied `.htaccess`. Other servers must route non-file requests to `public/index.php`.
 5. Allow PHP to write `storage/`; the application creates its runtime and session directories. Provision initial accounts through the [`UserRepository`](src/Repositories/UserRepository.php) `create` method, which hashes passwords. Add inventory through the Admin panel.
+
+## Deployment
+
+The preview runs on Ubuntu with Nginx, PHP 8.4 FPM, and MySQL 8.4. The [`GitHub Actions workflow`](.github/workflows/deploy.yml) checks PHP syntax, Composer requirements, schema import, the catalog response, and authentication before packaging a release. Pull requests run checks; pushes to `main` can deploy over SSH.
+
+Deployment switches `/var/www/cabinet/current` to a new release directory. The [release script](deploy/release.sh) verifies its checksum and PHP requirements, checks the local HTTPS endpoint, and restores the previous release if that check fails. Shared configuration and session storage persist between releases. Schema changes require a separate database update.
+
+Configure a GitHub environment named `production` with variables `DEPLOY_HOST` and `DEPLOY_USER`, and secrets `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS`. The SSH account needs write access to `/var/www/cabinet` and its `releases/` and `incoming/` directories; deployment requires no sudo access. Set the repository variable `DEPLOY_ENABLED` to `true` after the SSH account and host key are configured.

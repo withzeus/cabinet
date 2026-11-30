@@ -3,6 +3,14 @@
 !/.env.example
 !/composer.json
 !/README.md
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/deploy.yml
+!/deploy/
+/deploy/*
+!/deploy/release.sh
 !/database/
 /database/*
 !/database/schema.sql

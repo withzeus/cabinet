@@ -1,0 +1,174 @@
+name: Check and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check PHP and database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-only
+          MYSQL_DATABASE: cabinet_ci
+          MYSQL_USER: cabinet_ci
+          MYSQL_PASSWORD: ci-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      APP_ENV: testing
+      APP_URL: http://127.0.0.1:8080
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_DATABASE: cabinet_ci
+      DB_USERNAME: cabinet_ci
+      DB_PASSWORD: ci-only
+      SESSION_SECURE: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, mbstring
+          coverage: none
+          tools: composer:v2
+      - name: Validate and install
+        run: |
+          composer validate --no-check-publish
+          composer install --no-dev --no-interaction --no-scripts --no-plugins --optimize-autoloader
+          composer check-platform-reqs --no-dev
+          find src views public -type f -name '*.php' -print0 | xargs -0 -n 1 php -l
+          bash -n deploy/release.sh
+          shellcheck deploy/release.sh
+      - name: Check application against MySQL 8.4
+        run: |
+          php <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $db = App\Database\Connection::create();
+          $db->exec(file_get_contents('database/schema.sql'));
+          echo "Schema imported successfully.\n";
+          PHP
+          php -S 127.0.0.1:8080 -t public public/index.php > /tmp/cabinet-http.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            if curl -fsS http://127.0.0.1:8080/api/v1/products -o /tmp/products.json; then
+              break
+            fi
+            echo "Waiting for PHP server: attempt $attempt"
+            sleep 1
+          done
+          # shellcheck disable=SC2016
+          php -r '
+            $body = json_decode(file_get_contents("/tmp/products.json"), true, 32, JSON_THROW_ON_ERROR);
+            if (($body["data"] ?? null) !== [] || ($body["meta"]["total"] ?? null) !== 0) {
+                throw new RuntimeException("Unexpected catalog response.");
+            }
+          '
+          curl -fsS http://127.0.0.1:8080/products -o /tmp/cabinet.html
+          grep -q 'cabinet-shell' /tmp/cabinet.html
+          status=$(curl -sS -o /tmp/protected.json -w '%{http_code}' \
+            -H 'Accept: application/json' http://127.0.0.1:8080/receipts)
+          test "$status" = 401
+      - name: Package release
+        if: github.event_name != 'pull_request'
+        run: |
+          tar -czf cabinet.tar.gz composer.json composer.lock src views public database/schema.sql vendor
+          sha256sum cabinet.tar.gz > cabinet.tar.gz.sha256
+          cp deploy/release.sh release.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: cabinet-release
+          path: |
+            cabinet.tar.gz
+            cabinet.tar.gz.sha256
+            release.sh
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy production
+    needs: check
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://cabinet.jojojackson.online
+    concurrency:
+      group: cabinet-production
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+      RELEASE_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: cabinet-release
+      - name: Configure SSH
+        run: |
+          test -n "$DEPLOY_HOST"
+          test -n "$DEPLOY_USER"
+          test -n "$DEPLOY_SSH_KEY"
+          test -n "$DEPLOY_KNOWN_HOSTS"
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/cabinet_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host cabinet-production
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            Port 22
+            IdentityFile ~/.ssh/cabinet_deploy
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            ConnectTimeout 15
+            ServerAliveInterval 15
+            ServerAliveCountMax 4
+          EOF
+      - name: Upload and activate release
+        run: |
+          sha256sum --check cabinet.tar.gz.sha256
+          target="/var/www/cabinet/incoming/$RELEASE_ID"
+          # Expand the runner's validated release path before sending it to SSH.
+          # shellcheck disable=SC2029
+          ssh cabinet-production "mkdir -p '$target'"
+          scp cabinet.tar.gz cabinet.tar.gz.sha256 release.sh "cabinet-production:$target/"
+          # shellcheck disable=SC2029
+          ssh cabinet-production "bash '$target/release.sh' '$RELEASE_ID'"
+          curl --fail --silent --show-error --max-time 20 \
+            https://cabinet.jojojackson.online/api/v1/products > /dev/null
+      - name: Remove deployment key
+        if: always()
+        run: rm -f ~/.ssh/cabinet_deploy
